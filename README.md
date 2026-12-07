@@ -161,21 +161,27 @@ Logs start at the earlier of the comparison Monday and the 1st of `:week_end`'s 
      `python3 weekly_report.py freeze --workbook "out/weekly/month <YYYY-MM>.xlsx" --as-at <:week_end, or month end for an earlier month>`
    - Recalculate it with the xlsx skill's `recalc.py` (zero errors). Its Cash & Banks "Difference vs Vuma" must be 0.
    Finish each month (fill, freeze, recalculate) before starting the next.
-2. `python3 weekly_report.py build --week-end <:week_end> --monthly "out/weekly/month <YYYY-MM>.xlsx" [--monthly "out/weekly/month <earlier YYYY-MM>.xlsx"] --summary out/weekly/summary_<YYYY-MM of :week_end>.json`
-   Pass `--monthly` only for the months the logs touch, and exactly one `--summary` (a second one replaces the first).
+2. `python3 weekly_report.py build --week-end <:week_end> --monthly "out/weekly/month <YYYY-MM>.xlsx" [--monthly "out/weekly/month <earlier YYYY-MM>.xlsx"] --summary out/weekly/summary_<YYYY-MM of :week_end>.json [--summary out/weekly/summary_<earlier YYYY-MM>.json]`
+   Pass `--monthly` only for the months the logs touch. Give the summary of `:week_end`'s month first; when the logs touch two
+   months, also give the earlier month's summary: its exceptions dated on or after the previous Monday are included.
    It names the file `out/Wilfreight Logistics Weekly Report <period>.xlsx`, e.g. `16-22 November 2026` (or `27 October - 2 November 2026`),
    and prints a JSON block whose `"output"` is the path.
 3. Recalculate the weekly workbook with `recalc.py` (zero errors).
 4. `python3 weekly_report.py verify --weekly "<the path build printed>" --monthly "out/weekly/month <YYYY-MM of :week_end>.xlsx"`
-   must print `"status": "ok"`: the CHECKS block on Week Summary is all 0, and month to date, cash and customer balances
+   must print `"status": "ok"`: the CHECKS block on Details is all 0, and month to date, cash and customer balances
    equal the daily report.
 
-Tabs: Week Summary (headline; activity, profit and loss, key ratios and cash for both weeks with change, change % and the
-biggest change; trucks; top five customers; five biggest non-fuel costs; needs attention; month to date; checks),
-By Truck, By Customer, By Day, Costs, Exceptions, the four logs, Cash & Banks, Customers, Assumptions.
+Wording: the week just ended is the "current reporting week"; the week before it is the "previous week".
+
+Tabs: Week Summary (one printed page: headline in A7; profit and loss and operations and cash for both weeks with change,
+change % and the biggest change; best and weakest truck; needs attention; month to date), Details (key ratios, cash detail,
+top five customers, five biggest non-fuel costs, checks), By Truck (each measure as current / previous / change, plus a ranking
+by contribution), By Customer, By Day, Costs, Exceptions, the four logs, Cash & Banks, Customers, Assumptions.
+Each measure has its own colour on every tab; the darker shade is the current reporting week, the lighter one the previous week.
 The Monday in Week Summary B3 is the one input that sets both weeks.
 
-Limit: when the comparison week falls in the previous month, the current Assumptions are used for it too.
+Limits: when the comparison week falls in the previous month, the current Assumptions are used for it too, and customers
+that appear only in the previous month's Customers tab are not split out on By Customer for the previous week.
 
 ## Reading the workbook (was the Start Here tab)
 
