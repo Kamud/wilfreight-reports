@@ -261,7 +261,8 @@ def main():
                 flag('Overhead category not mapped, put under Other overheads', f'{d} {cat} ${amt:.2f} {memo}')
             if new_cat == 'Truck insurance (prepaid)':
                 words = cfg.get('prepaid_insurance_keywords', [])
-                if words and not any(w in (memo or '').lower() for w in words):
+                confirmed = req in cfg.get('prepaid_insurance_requests', [])   # confirmed truck insurance by request number
+                if words and not confirmed and not any(w in (memo or '').lower() for w in words):
                     new_cat = cfg['overhead_category_default']
                     flag('Paid under licences and insurance but the description is not insurance, put under Other overheads (fix the category in Vuma)', f'{d} ${amt:.2f} {memo}')
             applies = 'Overhead'
