@@ -68,6 +68,8 @@ def main():
     ap.add_argument('--fuel-rules')
     ap.add_argument('--template', default=os.path.join(HERE, 'template', 'daily_truck_report_template.xlsx'))
     ap.add_argument('--config', default=os.path.join(HERE, 'config.json'))
+    ap.add_argument('--balances', help='Vuma wallet balances (wallet|type|opening|closing); default DATA/balances.txt if present')
+    ap.add_argument('--customer-openings', help='JSON {customer: balance owed at month start}, e.g. rolled forward from last month')
     a = ap.parse_args()
 
     cfg = json.load(open(a.config, encoding='utf-8'))
@@ -127,6 +129,37 @@ def main():
             else:
                 flag('Account list is full', mapped)
         return mapped
+
+    # ---------------- Cash & Banks from Vuma ----------------
+    bal_path = a.balances or os.path.join(a.data, 'balances.txt')
+    vuma_closing = None
+    if os.path.exists(bal_path):
+        bal_rows = read_rows(bal_path, 4)
+        if len(bal_rows) > 16:
+            raise SystemExit('Cash & Banks: more than 16 Vuma wallets')
+        for r in range(7, 23):
+            for c in (1, 2, 8):  # account, opening, Vuma closing
+                cash_ws.cell(r, c).value = None
+        vuma_closing = OrderedDict()
+        for i, (name, typ, opening, closing) in enumerate(bal_rows):
+            mapped = cfg['wallet_map'].get(name, name)
+            cash_ws.cell(7 + i, 1).value = mapped
+            cash_ws.cell(7 + i, 2).value = to_num(opening) or 0.0
+            cash_ws.cell(7 + i, 8).value = to_num(closing) or 0.0
+            vuma_closing[mapped] = to_num(closing) or 0.0
+
+    # ---------------- Customer balances at month start ----------------
+    if a.customer_openings:
+        openings = json.load(open(a.customer_openings, encoding='utf-8'))
+        for r in range(7, 47):
+            if cust_ws.cell(r, 1).value:
+                cust_ws.cell(r, 2).value = 0
+        for name, amt in openings.items():
+            if name not in customers():
+                add_to_list(cust_ws, 7, 46, name)
+            for r in range(7, 47):
+                if cust_ws.cell(r, 1).value == name:
+                    cust_ws.cell(r, 2).value = round(float(amt), 2)
 
     def map_truck(reg):
         return reg.replace('-', ' ').strip() if reg else ''
@@ -200,7 +233,7 @@ def main():
             continue
         truck_name = map_truck(truck)
         is_truck = truck_name in trucks
-        if truck_name and not is_truck:
+        if truck_name and not is_truck and truck_name.upper() not in [t.upper() for t in cfg.get('overhead_vehicle_codes', [])]:
             flag('Expense on a vehicle that is not a report truck, treated as overhead', f'{d} {truck_name} {cat} ${amt:.2f} {memo}')
         override = None
         for rule in cfg.get('memo_keyword_overrides', []):
@@ -209,7 +242,7 @@ def main():
                 break
         if is_truck:
             new_cat = cfg['truck_category_map'].get(cat)
-            if override and new_cat != override['truck_category']:
+            if override and override.get('truck_category') and new_cat != override['truck_category']:
                 flag('Category changed because of the description (fix the category in Vuma)', f'{d} {truck_name} "{memo}": {cat} -> {override["truck_category"]}')
                 new_cat = override['truck_category']
             if new_cat is None:
@@ -242,7 +275,7 @@ def main():
         cost = to_num(cost) or 0.0
         if paid != 'client':
             continue  # fuel we paid for is already a Vuma cash expense
-        treatment = fuel_rules.get(client, 'Not set')
+        treatment = fuel_rules.get(client) or fuel_rules.get(cfg['customer_map'].get(client, client), 'Not set')
         if treatment == 'Deduct by credit note':
             truck_name = map_truck(truck)
             cust = map_customer(client)
@@ -334,9 +367,8 @@ def main():
     asm['B3'].value = datetime(month_start.year, month_start.month, 1)
     stamp = date.today().strftime('%d %b %Y')
     month_name = month_start.strftime('%B %Y')
-    wb['Start Here']['A2'].value = f'{month_name}: filled automatically from Wilogix and Vuma on {stamp}. USD.'
-    if cfg.get('company_name'):
-        wb['Start Here']['A1'].value = f"{cfg['company_name']}: Daily Truck Profit Report"
+    if 'Truck Summary' in wb.sheetnames:
+        wb.active = wb.sheetnames.index('Truck Summary')
     exp_ws['A3'].value = (f'Filled automatically on {stamp}: cash expenses from Vuma, client fuel from Wilogix fuel logs. '
                           'Declined and reversed Vuma expenses are left out.')
 
@@ -358,6 +390,9 @@ def main():
         ('receipts_total', round(receipts_total, 2)),
         ('transfer_lines', len(transfers)),
         ('transfers_total', round(transfers_total, 2)),
+        ('cash_balances_source', 'Vuma' if vuma_closing is not None else 'template'),
+        ('vuma_closing_total', round(sum(vuma_closing.values()), 2) if vuma_closing is not None else None),
+        ('vuma_closing_by_account', vuma_closing),
         ('exceptions', exc),
     ])
     print(json.dumps(summary, indent=1, default=str))

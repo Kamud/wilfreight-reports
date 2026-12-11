@@ -121,9 +121,9 @@ def read_monthly(path):
     m['asm_overheads'] = [[a.cell(r, 13).value, a.cell(r, 14).value, a.cell(r, 15).value] for r in range(12, 28)]
     m['asm_notes'] = [a.cell(r, 1).value for r in range(26, 40) if a.cell(r, 1).value]
     cb = wv['Cash & Banks']
-    m['accounts'] = [(cb.cell(r, 1).value, float(cb.cell(r, 2).value or 0)) for r in range(7, 23) if cb.cell(r, 1).value]
+    m['accounts'] = [(cb.cell(r, 1).value, float(cb.cell(r, 7).value or 0)) for r in range(7, 23) if cb.cell(r, 1).value]
     cu = wv['Customers']
-    m['customers'] = [(cu.cell(r, 1).value, float(cu.cell(r, 2).value or 0)) for r in range(7, 47) if cu.cell(r, 1).value]
+    m['customers'] = [(cu.cell(r, 1).value, float(cu.cell(r, 6).value or 0)) for r in range(7, 47) if cu.cell(r, 1).value]
     ts = wv['Truck Summary']
     m['mtd'] = {ts.cell(4, c).value: ts.cell(5, c).value for c in range(2, 10)}
     return m

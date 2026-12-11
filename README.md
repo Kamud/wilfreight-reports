@@ -1,7 +1,8 @@
 # Willfreight daily truck report
 
 Fills the daily truck profit workbook from Wilogix (trips, fuel logs) and Vuma (expenses, receipts, transfers).
-Only the four log tabs are written. Truck Summary, Customers, Cash & Banks, Daily Trend and Charts calculate themselves.
+Only the four log tabs, the Cash & Banks opening balances (from Vuma) and the Customers opening balances (rolled forward) are written.
+Truck Summary, Customers, Cash & Banks, Daily Trend and Charts calculate themselves. The workbook opens on Truck Summary (there is no Start Here tab).
 
 ## Files
 
@@ -16,14 +17,41 @@ Only the four log tabs are written. Truck Summary, Customers, Cash & Banks, Dail
 Period: `:start` is the first day of the month being reported, `:end` is today (Harare date).
 On the 1st of a month, report the whole previous month.
 
-1. Run the four queries below with read-only SELECTs and save each result's `v` text exactly as returned
-   into `data/trips.txt`, `data/fuel.txt`, `data/expenses.txt`, `data/ledger.txt` (one record per line).
+1. Run the queries below with read-only SELECTs and save each result's `v` text exactly as returned
+   into `data/trips.txt`, `data/fuel.txt`, `data/expenses.txt`, `data/ledger.txt` and `data/balances.txt` (one record per line).
+1b. Customer balances at month start: roll last month forward. Run steps 1-4 for the whole previous month into
+   `data_prev/` (expenses can be left empty; it only needs trips, fuel and collections), recalculate it, and write
+   Customers column F (Outstanding now) per customer to `data/customer_openings.json` as `{"<customer>": <amount>}`.
+   For the first month this is done, the previous month's own openings come from the template.
 2. Optional: write `data/fuel_rules.json` as `{"<Wilogix client name>": "<Fuel treatment>"}` from the
    Client rules tab of the "Willfreight Report Rules" sheet. Without it, `config.json` is used.
-3. `python3 fill_report.py --data data --month-start :start --fuel-rules data/fuel_rules.json --out "out/Wilfreight Logistics Daily Truck Report YYYY-MM-DD.xlsx"`
+3. `python3 fill_report.py --data data --month-start :start --fuel-rules data/fuel_rules.json --customer-openings data/customer_openings.json --out "out/Wilfreight Logistics Daily Truck Report YYYY-MM-DD.xlsx"`
 4. Recalculate the output with the xlsx skill's `recalc.py`; it must report zero errors.
 5. Check: the summary's `cash_expenses_total` equals the Vuma expense total for the period, `transfers_total`
-   equals the Vuma transfer plus disbursement total, and Truck Summary revenue equals `revenue_total`.
+   equals the Vuma transfer plus disbursement total, Truck Summary revenue equals `revenue_total`, and each
+   Cash & Banks closing balance equals `vuma_closing_by_account` (total `vuma_closing_total`): the tab's own
+   "Difference vs Vuma" column and its "Vuma check" row must show 0.
+
+Layout: Cash & Banks reads Account | Opening | Receipts in | Transfers in | Transfers out | Expenses paid | Closing |
+Vuma closing | Difference. Customers reads Customer | Outstanding at month start | + Revenue | - Collected |
+- Credit notes | Outstanding now | % of total. Truck Summary takes cash from 'Cash & Banks'!G6 and collections from 'Customers'!D6.
+
+### Vuma wallet balances (Supabase project `tutwkppuyfduzcskhkve`)
+
+Cash & Banks lists Vuma's USD wallets only; opening = balance before `:start`, closing = balance at `:end`.
+
+```sql
+with o as (select id from organisations where slug='wilfreight'),
+mv as (
+ select to_wallet_id w, entry_date d, amount_cents a from ledger_entries where organisation_id=(select id from o) and to_wallet_id is not null
+ union all
+ select from_wallet_id, entry_date, -amount_cents from ledger_entries where organisation_id=(select id from o) and from_wallet_id is not null
+)
+select 'BALANCES' k, string_agg(concat_ws('|', w.name, w.type, (coalesce(sum_open,0)/100.0)::numeric(12,2), (coalesce(sum_close,0)/100.0)::numeric(12,2)), E'\n' order by w.name) v
+from wallets w left join (select w, sum(a) filter (where d < :start) sum_open, sum(a) filter (where d <= :end) sum_close from mv group by w) b on b.w=w.id
+where w.organisation_id=(select id from o) and not w.is_system and w.currency='USD'
+  and (w.is_active or coalesce(b.sum_close,0)<>0);
+```
 
 ### Wilogix (Supabase project `ameqpvqxjqgjisggoklo`)
 
@@ -90,6 +118,10 @@ overheads are monthly accruals and are not spread across days there; see Truck S
 
 ## Rules the fill applies
 
+- Tithes and church giving (description contains "tithe" or "seed") are company giving: overhead "Corporate Social
+  Responsibility" in the report, "Donations & CSR" in Zoho. Better still, record them in Vuma under Corporate Social Responsibility.
+- Client fuel rules are matched on the Wilogix client name (or its mapped report name). Keep the Sheet's names equal to Wilogix's.
+
 - Revenue counts on the trip completion date. Amount used, in order: invoiced amount, trip revenue, estimated revenue,
   then 0.9 x logged km for Bakers Inn. Anything else is written as 0 and listed as an exception.
 - Cash expenses come from Vuma. Reversed and declined expenses are left out. An expense from an earlier month that is reversed
@@ -101,7 +133,6 @@ overheads are monthly accruals and are not spread across days there; see Truck S
 
 ## What still needs a person
 
-- Opening balances (Cash & Banks) and customer balances at month start (Customers), once a month in the template.
 - Truck running costs and fixed overheads on the Assumptions tab.
 - Anything not recorded in Wilogix or Vuma will not appear. Record it at the source rather than in the workbook.
 
@@ -136,3 +167,13 @@ By Truck, By Customer, By Day, Costs, Exceptions, the four logs, Cash & Banks, C
 The Monday in Week Summary B3 is the one input that sets both weeks.
 
 Limit: when the comparison week falls in the previous month, the current Assumptions are used for it too.
+
+## Reading the workbook (was the Start Here tab)
+
+- Yellow cells are inputs, light blue are formulas (do not type over), navy/blue are headings.
+- Truck net profit = revenue, less trip costs, less repairs, less running costs accrued daily (licence and insurance, Cartrack, depreciation).
+  Net profit = all trucks' net profit, less company overheads. Overheads are not split across trucks.
+- Expense Log: 'Applies to' is a truck, or 'Overhead'. The Check column flags a category not on the Assumptions lists.
+- Overheads with a monthly amount on Assumptions accrue daily; logged lines for that category are not counted twice.
+- Revenue counts on the trip completion date. Client fuel settled by credit note is a truck fuel cost and is deducted from the customer.
+- 'In Zoho?' is N until the line is posted in Zoho (Zoho runs a few days behind).
