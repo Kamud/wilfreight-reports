@@ -147,15 +147,24 @@ inputs: opening balances at the first log date (worked back from the daily repor
 Dates: `:week_end` is yesterday (Sunday), `:week_start` is 6 days earlier, the comparison week is the 7 days before.
 Logs start at the earlier of the comparison Monday and the 1st of `:week_end`'s month.
 
-1. For each month the logs touch (one, or two when the comparison week starts in the previous month):
-   - Extract with the two queries above. For the month holding `:week_end`, use `:start` = its first day and `:end` = `:week_end`.
-     For an earlier month, use the whole month. Save into `data/<YYYY-MM>/` and write `fuel_rules.json` there as for the daily run.
-   - `python3 fill_report.py --data data/<YYYY-MM> --month-start <YYYY-MM-01> --fuel-rules data/<YYYY-MM>/fuel_rules.json --out "out/weekly/month <YYYY-MM>.xlsx" > out/weekly/summary_<YYYY-MM>.json`
+1. Months to process: from the template's month (Assumptions B3) or the first month the logs touch, whichever is
+   earlier, to `:week_end`'s month, in calendar order. Months before the first log month are only there to roll
+   customer balances forward. For each month:
+   - Extract with the three queries above (Wilogix, Vuma, Vuma wallet balances). For the month holding `:week_end`, use
+     `:start` = its first day and `:end` = `:week_end`. For an earlier month, use the whole month. Save into `data/<YYYY-MM>/`
+     (including `balances.txt`) and write `fuel_rules.json` there as for the daily run.
+   - Customer openings: for every month after the template's month, write the previous month's recalculated
+     Customers column F (rows 7-46, keyed by column A) to `data/<YYYY-MM>/customer_openings.json` and pass it below.
+     The template's month uses the template's own openings.
+   - `python3 fill_report.py --data data/<YYYY-MM> --month-start <YYYY-MM-01> --fuel-rules data/<YYYY-MM>/fuel_rules.json [--customer-openings data/<YYYY-MM>/customer_openings.json] --out "out/weekly/month <YYYY-MM>.xlsx" > out/weekly/summary_<YYYY-MM>.json`
    - Freeze it BEFORE recalculating, so a Monday run does not accrue Monday's costs:
      `python3 weekly_report.py freeze --workbook "out/weekly/month <YYYY-MM>.xlsx" --as-at <:week_end, or month end for an earlier month>`
-   - Recalculate it with the xlsx skill's `recalc.py` (zero errors).
+   - Recalculate it with the xlsx skill's `recalc.py` (zero errors). Its Cash & Banks "Difference vs Vuma" must be 0.
+   Finish each month (fill, freeze, recalculate) before starting the next.
 2. `python3 weekly_report.py build --week-end <:week_end> --monthly "out/weekly/month <YYYY-MM>.xlsx" [--monthly "out/weekly/month <earlier YYYY-MM>.xlsx"] --summary out/weekly/summary_<YYYY-MM of :week_end>.json`
-   It names the file `out/Wilfreight Logistics Weekly Report <period>.xlsx`, e.g. `16-22 November 2026` (or `27 October - 2 November 2026`), and prints the path.
+   Pass `--monthly` only for the months the logs touch, and exactly one `--summary` (a second one replaces the first).
+   It names the file `out/Wilfreight Logistics Weekly Report <period>.xlsx`, e.g. `16-22 November 2026` (or `27 October - 2 November 2026`),
+   and prints a JSON block whose `"output"` is the path.
 3. Recalculate the weekly workbook with `recalc.py` (zero errors).
 4. `python3 weekly_report.py verify --weekly "<the path build printed>" --monthly "out/weekly/month <YYYY-MM of :week_end>.xlsx"`
    must print `"status": "ok"`: the CHECKS block on Week Summary is all 0, and month to date, cash and customer balances
