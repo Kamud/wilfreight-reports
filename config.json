@@ -9,7 +9,8 @@
     "Bolton": "Bolton Logistics",
     "Sabithon": "Sabi Thorn",
     "Kwekwe Potatoes Distributors": "Kwekwe Potato Distributors",
-    "Mike": "Venture Sports Hub"
+    "Mike": "Venture Sports Hub",
+    "Potatoes Van Sale": "Kwekwe Potato Distributors"
   },
   "wallet_map": {
     "Treasurer cash": "Head Office Treasury",
@@ -96,5 +97,9 @@
   "overhead_vehicle_codes": [
     "ALL"
   ],
-  "_about_giving": "Tithes and church giving ('tithe', 'seed' in the description) are company giving: overhead 'Corporate Social Responsibility' in the report, 'Donations & CSR' in Zoho (Kun, 10 Dec 2026)."
+  "_about_giving": "Tithes and church giving ('tithe', 'seed' in the description) are company giving: overhead 'Corporate Social Responsibility' in the report, 'Donations & CSR' in Zoho (Kun, 10 Dec 2026).",
+  "prepaid_insurance_requests": [
+    "R2611-073"
+  ],
+  "_prepaid_insurance_requests": "Vuma request numbers whose \"Vehicle Licences and Insurance\" lines are confirmed truck insurance even when the description does not say so. R2611-073: $992 paid 30 Nov 2026, confirmed by Kun 7 Dec 2026."
 }
