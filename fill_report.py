@@ -8,7 +8,7 @@ Usage:
 DIR holds four pipe-delimited text files, one record per line (see README.md for the SQL):
   trips.txt     completed_on|trip_number|truck|client|route|invoice_no|invoiced_amount|trip_revenue|estimated_revenue|km|invoice_date|zoho_status
   fuel.txt      log_date|truck|client|trip_number|litres|total_cost|paid_through
-  expenses.txt  expense_date|truck|category|amount|wallet|memo|request_no|ratification|check_result
+  expenses.txt  expense_date|truck|category|amount|wallet|memo|request_no|ratification|check_result|request_title
   ledger.txt    entry_date|type|from_wallet|to_wallet|amount|counterparty|memo
 
 Only the input cells of the four log tabs are written. Every summary tab keeps its own formulas.
@@ -46,6 +46,17 @@ def read_rows(path, n_fields):
                 raise SystemExit(f'{path} line {line_no}: expected {n_fields} fields, found {len(parts)}')
             rows.append([p.strip() for p in parts])
     return rows
+
+
+def describe(title, memo):
+    """Description shown in the report: what the money was for (the Vuma request title), then the note on how it was spent.
+    Category rules still read the note only."""
+    title, memo = (title or '').strip(), (memo or '').strip()
+    if not title:
+        return memo
+    if not memo or memo.lower() == title.lower() or memo.lower().startswith(title.lower()):
+        return memo or title
+    return f'{title}: {memo}'
 
 
 def to_date(s):
@@ -220,11 +231,11 @@ def main():
         r += 1
 
     # ---------------- Expense Log ----------------
-    exp_rows = read_rows(os.path.join(a.data, 'expenses.txt'), 9)
+    exp_rows = read_rows(os.path.join(a.data, 'expenses.txt'), 10)   # request_title optional (older files have 9 fields)
     fuel_rows = read_rows(os.path.join(a.data, 'fuel.txt'), 7)
     lines = []  # (date, applies_to, category, amount, paid_from, description, ref, deducted_customer)
     cash_total = 0.0
-    for d, truck, cat, amt, wallet, memo, req, rat, chk in exp_rows:
+    for d, truck, cat, amt, wallet, memo, req, rat, chk, title in exp_rows:
         amt = to_num(amt) or 0.0
         if amt < 0:
             flag('Correction: an earlier month\'s expense was reversed in Vuma this month (cash came back)', f'{d} {cat} ${amt:.2f}')
@@ -268,7 +279,7 @@ def main():
             applies = 'Overhead'
         if chk and chk not in ('clean',):
             flag('Vuma expense not yet clean (' + chk.replace('_', ' ') + ')', f'{d} {applies} {cat} ${amt:.2f} {memo}')
-        lines.append((to_date(d), applies, new_cat, amt, map_wallet(wallet), memo, req, ''))
+        lines.append((to_date(d), applies, new_cat, amt, map_wallet(wallet), describe(title, memo), req, ''))
         cash_total += amt
 
     deducted_total, deducted_by_customer = 0.0, {}

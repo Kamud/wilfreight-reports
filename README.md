@@ -85,14 +85,15 @@ select 'FUEL', string_agg(concat_ws('|', d, truck, coalesce(client,''), coalesce
 with o as (select id from organisations where slug='wilfreight'),
 e as (
   select e.expense_date d, coalesce(e.truck_reg,'') truck, coalesce(c.name,'') cat, (e.amount_cents/100.0)::numeric(12,2) amt, coalesce(w.name,'') wallet,
-    regexp_replace(coalesce(e.memo,''), '[|\n\r]+', ' ', 'g') memo, coalesce(r.number,'') req, coalesce(e.ratification,'') rat, coalesce(e.check_result,'') chk, e.created_at
+    regexp_replace(coalesce(e.memo,''), '[|\n\r]+', ' ', 'g') memo, coalesce(r.number,'') req, coalesce(e.ratification,'') rat, coalesce(e.check_result,'') chk, e.created_at,
+    regexp_replace(coalesce(r.title,''), '[|\n\r]+', ' ', 'g') title
   from expenses e left join expense_categories c on c.id=e.category_id left join wallets w on w.id=e.wallet_id left join requests r on r.id=e.request_id
   where e.organisation_id=(select id from o) and e.expense_date between :start and :end
     and not exists (select 1 from ledger_entries x where x.reverses_entry_id=e.ledger_entry_id)
   union all
   -- an expense from an earlier month reversed in this period: the cash came back, so it goes in as a negative line
   select rv.entry_date, coalesce(e2.truck_reg,''), coalesce(c2.name,''), (-rv.amount_cents/100.0)::numeric(12,2), coalesce(tw.name,''),
-    'Correction: expense dated '||to_char(orig.entry_date,'DD Mon YYYY')||' was reversed in Vuma, so the cash came back', '', 'not_needed', 'clean', rv.created_at
+    'Correction: expense dated '||to_char(orig.entry_date,'DD Mon YYYY')||' was reversed in Vuma, so the cash came back', '', 'not_needed', 'clean', rv.created_at, ''
   from ledger_entries rv join ledger_entries orig on orig.id=rv.reverses_entry_id left join wallets tw on tw.id=rv.to_wallet_id
     left join expenses e2 on e2.ledger_entry_id=orig.id left join expense_categories c2 on c2.id=e2.category_id
   where rv.organisation_id=(select id from o) and rv.entry_date between :start and :end and orig.entry_date < :start
@@ -103,7 +104,7 @@ l as (
   from ledger_entries le left join wallets fw on fw.id=le.from_wallet_id left join wallets tw on tw.id=le.to_wallet_id
   where le.organisation_id=(select id from o) and le.entry_date between :start and :end and le.type <> 'expense'
 )
-select 'EXPENSES' k, string_agg(concat_ws('|', d, truck, cat, amt, wallet, memo, req, rat, chk), E'\n' order by d, created_at) v from e
+select 'EXPENSES' k, string_agg(concat_ws('|', d, truck, cat, amt, wallet, memo, req, rat, chk, title), E'\n' order by d, created_at) v from e
 union all
 select 'LEDGER', string_agg(concat_ws('|', d, type, fw, tw, amt, cp, memo), E'\n' order by d, seq) from l;
 ```
@@ -128,6 +129,8 @@ overheads are monthly accruals and are not spread across days there; see Truck S
   in this period goes in as a negative line, because the cash came back this month.
 - Fuel logs marked as paid by the client become Expense Log lines deducted from the customer only when the client's
   fuel treatment is "Deduct by credit note". Fuel we paid for is already a Vuma cash expense and is not added again.
+- Expense descriptions read "<Vuma request title>: <expense note>", so the report says what the money was for as well as how it
+  was spent. The category rules (description keywords, insurance check, tithe/seed) read the note only.
 - Receipts are Vuma collections. Transfers are Vuma transfers and payouts; payouts with the same date, accounts and note are combined.
 - A customer or account missing from the workbook lists is added to the next empty row and reported, so its opening balance can be entered.
 

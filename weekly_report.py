@@ -796,6 +796,8 @@ def cmd_build(a):
         co[f'D{r}'] = get('C')
         co[f'E{r}'] = get('F')
         co.merge_cells(start_row=r, start_column=5, end_row=r, end_column=6)
+        co[f'E{r}'].alignment = Alignment(wrap_text=True, vertical='top')
+        co.row_dimensions[r].height = 26
         co[f'B{r}'].number_format = 'ddd d mmm'
         co[f'B{r}'].alignment = Alignment(horizontal='left')
         co[f'C{r}'].number_format = MONEY
@@ -1138,6 +1140,11 @@ def cmd_build(a):
         dl[f'B{r}'].alignment = Alignment(horizontal='left')
         dl[f'C{r}'].number_format = MONEY
         dl[f'D{r}'].alignment = Alignment(indent=1)
+        dl[f'F{r}'].alignment = Alignment(wrap_text=True, vertical='top')
+        for c in 'ABCD':
+            dl[f'{c}{r}'].alignment = Alignment(vertical='top', horizontal=dl[f'{c}{r}'].alignment.horizontal,
+                                                 indent=dl[f'{c}{r}'].alignment.indent)
+        dl.row_dimensions[r].height = 26
         r += 1
     r += 1
 
