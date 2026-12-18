@@ -67,7 +67,7 @@ t as (
   where tr.status='completed' and (tr.actual_return at time zone 'Africa/Harare')::date between :start and :end
 ),
 f as (
-  select fl.log_date d, v.reg_number truck, coalesce(c.name, t.client_name) client, t.number trip, fl.litres, fl.total_cost, fl.paid_through
+  select fl.log_date d, v.reg_number truck, coalesce(c.name, t.client_name) client, t.number trip, fl.litres, fl.total_cost, fl.paid_through, fl.funding
   from fuel_logs fl left join vehicles v on v.id=fl.vehicle_id left join trips t on t.id=fl.trip_id left join clients c on c.id=t.client_id
   where fl.log_date between :start and :end
 )
@@ -75,7 +75,7 @@ select 'TRIPS' k, string_agg(concat_ws('|', d, number, truck, client, route, coa
     coalesce(revenue::text,''), coalesce(estimated_revenue::text,''), coalesce(round(km,1)::text,''), coalesce(inv_date::text,''), coalesce(zs,'')),
     E'\n' order by d, number) v from t
 union all
-select 'FUEL', string_agg(concat_ws('|', d, truck, coalesce(client,''), coalesce(trip,''), litres, round(total_cost,2), coalesce(paid_through,'')),
+select 'FUEL', string_agg(concat_ws('|', d, truck, coalesce(client,''), coalesce(trip,''), litres, round(total_cost,2), coalesce(paid_through,''), coalesce(funding,'')),
     E'\n' order by d, truck) from f;
 ```
 
@@ -127,7 +127,9 @@ overheads are monthly accruals and are not spread across days there; see Truck S
   then 0.9 x logged km for Bakers Inn. Anything else is written as 0 and listed as an exception.
 - Cash expenses come from Vuma. Reversed and declined expenses are left out. An expense from an earlier month that is reversed
   in this period goes in as a negative line, because the cash came back this month.
-- Fuel logs marked as paid by the client become Expense Log lines deducted from the customer only when the client's
+- Fuel funding comes from Wilogix (`fuel_logs.funding`, set per client and trip since 18 Dec 2026): `client_deducted` becomes an Expense Log
+  line deducted from the customer, `client_funded` is not our cost, `self_funded` is already a Vuma cash expense. A conflict with the Client
+  rules sheet is flagged and Wilogix wins. A log with no funding yet falls back to the old rule: paid by the client and the client's
   fuel treatment is "Deduct by credit note". Fuel we paid for is already a Vuma cash expense and is not added again.
 - Expense descriptions read "<Vuma request title>: <expense note>", so the report says what the money was for as well as how it
   was spent. The category rules (description keywords, insurance check, tithe/seed) read the note only.

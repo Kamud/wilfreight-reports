@@ -7,7 +7,7 @@ Usage:
 
 DIR holds four pipe-delimited text files, one record per line (see README.md for the SQL):
   trips.txt     completed_on|trip_number|truck|client|route|invoice_no|invoiced_amount|trip_revenue|estimated_revenue|km|invoice_date|zoho_status
-  fuel.txt      log_date|truck|client|trip_number|litres|total_cost|paid_through
+  fuel.txt      log_date|truck|client|trip_number|litres|total_cost|paid_through|funding   (funding optional in older files)
   expenses.txt  expense_date|truck|category|amount|wallet|memo|request_no|ratification|check_result|request_title
   ledger.txt    entry_date|type|from_wallet|to_wallet|amount|counterparty|memo
 
@@ -232,7 +232,7 @@ def main():
 
     # ---------------- Expense Log ----------------
     exp_rows = read_rows(os.path.join(a.data, 'expenses.txt'), 10)   # request_title optional (older files have 9 fields)
-    fuel_rows = read_rows(os.path.join(a.data, 'fuel.txt'), 7)
+    fuel_rows = read_rows(os.path.join(a.data, 'fuel.txt'), 8)   # 8th field funding is optional (older files have 7)
     lines = []  # (date, applies_to, category, amount, paid_from, description, ref, deducted_customer)
     cash_total = 0.0
     for d, truck, cat, amt, wallet, memo, req, rat, chk, title in exp_rows:
@@ -283,11 +283,28 @@ def main():
         cash_total += amt
 
     deducted_total, deducted_by_customer = 0.0, {}
-    for d, truck, client, trip, litres, cost, paid in fuel_rows:
+    for d, truck, client, trip, litres, cost, paid, funding in fuel_rows:
         cost = to_num(cost) or 0.0
+        treatment = fuel_rules.get(client) or fuel_rules.get(cfg['customer_map'].get(client, client), 'Not set')
+        if funding in ('client_deducted', 'client_funded', 'self_funded'):
+            # Wilogix funding is the source of truth. self_funded fuel is already a Vuma cash expense;
+            # client_funded fuel is not our cost; client_deducted fuel is a truck fuel cost deducted from the customer.
+            if funding == 'client_deducted':
+                truck_name = map_truck(truck)
+                cust = map_customer(client)
+                if truck_name not in trucks:
+                    flag('Client fuel on a truck that is not on the Assumptions tab', f'{d} {truck_name} {client} ${cost:.2f}')
+                if treatment not in ('Deduct by credit note', 'Not set'):
+                    flag('Wilogix fuel funding says deducted by credit note, but the Client rules sheet says otherwise (Wilogix used)', f'{d} {truck} {client} ${cost:.2f} (sheet: {treatment})')
+                lines.append((to_date(d), truck_name, 'Fuel', cost, '', f'Client fuel deducted from invoice ({cust}), {float(litres):g} L', trip, cust))
+                deducted_total += cost
+                deducted_by_customer[cust] = round(deducted_by_customer.get(cust, 0) + cost, 2)
+            elif paid == 'client' and treatment == 'Deduct by credit note':
+                flag(f'Wilogix fuel funding is {funding.replace("_", " ")}, but the Client rules sheet says deduct by credit note (not counted)', f'{d} {truck} {client} ${cost:.2f}')
+            continue
+        # No funding on the log (not classified in Wilogix yet): fall back to paid_through and the Client rules sheet
         if paid != 'client':
             continue  # fuel we paid for is already a Vuma cash expense
-        treatment = fuel_rules.get(client) or fuel_rules.get(cfg['customer_map'].get(client, client), 'Not set')
         if treatment == 'Deduct by credit note':
             truck_name = map_truck(truck)
             cust = map_customer(client)
